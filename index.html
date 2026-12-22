@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VIP4AKI</title>
+  <link rel="icon" href="data:," />
+  <style>
+    :root {
+      --bg: #0f1115;
+      --panel: #171a21;
+      --panel-2: #1f2430;
+      --text: #eef2f7;
+      --muted: #9aa4b2;
+      --accent: #4f8cff;
+      --accent-2: #22c55e;
+      --danger: #ef4444;
+      --border: #2c3342;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { font-weight: 700; font-size: 18px; letter-spacing: 0.4px; }
+    nav { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      cursor: pointer;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 14px;
+    }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.active { outline: 2px solid var(--accent); }
+    main { max-width: 880px; margin: 28px auto; padding: 0 16px; }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 20px;
+      margin-bottom: 16px;
+    }
+    .hidden { display: none !important; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+    .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+    input {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 12px;
+      border-radius: 8px;
+      font-size: 14px;
+    }
+    .msg { margin-top: 10px; font-size: 14px; color: var(--accent-2); }
+    .msg.err { color: var(--danger); }
+    .muted { color: var(--muted); font-size: 14px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); font-size: 14px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">VIP4AKI</div>
+    <nav>
+      <button data-view="home" onclick="switchView('home')">Главная</button>
+      <button data-view="auth" onclick="switchView('auth')">Вход / Регистрация</button>
+      <button data-view="admin" onclick="openAdminTab()">Админ-панель</button>
+      <button id="logoutBtn" class="hidden" onclick="logoutUser()">Выйти</button>
+    </nav>
+  </header>
+
+  <main>
+    <section id="view-home" class="card">
+      <h1>Добро пожаловать в VIP4AKI</h1>
+      <p class="muted" id="sessionStatus">Вы не авторизованы.</p>
+      <p class="muted">
+        Это статическая сборка для GitHub Pages: аккаунты и сессии хранятся локально в браузере (<code>localStorage</code>).
+      </p>
+    </section>
+
+    <section id="view-auth" class="card hidden">
+      <div class="tabs">
+        <button id="tab-login" class="active" onclick="setAuthTab('login')">Вход</button>
+        <button id="tab-register" onclick="setAuthTab('register')">Регистрация</button>
+      </div>
+
+      <form id="form-login" onsubmit="handleLogin(event)">
+        <div class="field">
+          <label for="loginUser">Логин или email</label>
+          <input id="loginUser" required autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="loginPass">Пароль</label>
+          <input id="loginPass" type="password" required autocomplete="current-password" />
+        </div>
+        <button class="primary" type="submit">Войти</button>
+      </form>
+
+      <form id="form-register" class="hidden" onsubmit="handleRegister(event)">
+        <div class="field">
+          <label for="regUser">Логин</label>
+          <input id="regUser" required autocomplete="username" />
+        </div>
+        <div class="field">
+          <label for="regPass">Пароль (от 4 символов)</label>
+          <input id="regPass" type="password" minlength="4" required autocomplete="new-password" />
+        </div>
+        <button class="primary" type="submit">Создать аккаунт</button>
+      </form>
+
+      <div id="authMsg" class="msg"></div>
+    </section>
+
+    <section id="view-admin" class="card hidden">
+      <h2>Админ-панель</h2>
+      <p class="muted">Локальный список зарегистрированных пользователей в этом браузере:</p>
+      <table>
+        <thead>
+          <tr><th>Логин</th><th>Роль</th><th>Создан</th></tr>
+        </thead>
+        <tbody id="usersTableBody"></tbody>
+      </table>
+    </section>
+  </main>
+
+  <script>
+    const USERS_KEY = "vip4aki_users_v1";
+    const SESSION_KEY = "vip4aki_session_v1";
+
+    function getUsers() {
+      try {
+        const parsed = JSON.parse(localStorage.getItem(USERS_KEY) || "[]");
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function saveUsers(users) {
+      localStorage.setItem(USERS_KEY, JSON.stringify(users));
+    }
+
+    function getSession() {
+      try {
+        return JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
+      } catch {
+        return null;
+      }
+    }
+
+    function setSession(session) {
+      if (session) localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      else localStorage.removeItem(SESSION_KEY);
+      renderSession();
+    }
+
+    function renderSession() {
+      const session = getSession();
+      const statusEl = document.getElementById("sessionStatus");
+      const logoutBtn = document.getElementById("logoutBtn");
+      if (session) {
+        statusEl.textContent = `Вы вошли как ${session.username} (${session.role}).`;
+        logoutBtn.classList.remove("hidden");
+      } else {
+        statusEl.textContent = "Вы не авторизованы.";
+        logoutBtn.classList.add("hidden");
+      }
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;");
+    }
+
+    function renderUsersTable() {
+      const tbody = document.getElementById("usersTableBody");
+      const users = getUsers();
+      tbody.innerHTML = "";
+      if (!users.length) {
+        tbody.innerHTML = '<tr><td colspan="3" class="muted">Пользователей пока нет</td></tr>';
+        return;
+      }
+      for (const u of users) {
+        const tr = document.createElement("tr");
+        tr.innerHTML = `<td>${escapeHtml(u.username)}</td><td>${escapeHtml(u.role)}</td><td>${escapeHtml(u.createdAt)}</td>`;
+        tbody.appendChild(tr);
+      }
+    }
+
+    function switchView(viewName) {
+      const views = ["home", "auth", "admin"];
+      for (const v of views) {
+        const el = document.getElementById("view-" + v);
+        if (el) el.classList.toggle("hidden", v !== viewName);
+      }
+      document.querySelectorAll("nav button[data-view]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.view === viewName);
+      });
+      if (viewName === "admin") renderUsersTable();
+    }
+
+    function setAuthTab(tab) {
+      const isLogin = tab !== "register";
+      document.getElementById("tab-login").classList.toggle("active", isLogin);
+      document.getElementById("tab-register").classList.toggle("active", !isLogin);
+      document.getElementById("form-login").classList.toggle("hidden", !isLogin);
+      document.getElementById("form-register").classList.toggle("hidden", isLogin);
+      const msg = document.getElementById("authMsg");
+      msg.textContent = "";
+      msg.classList.remove("err");
+    }
+
+    function openAdminTab() {
+      switchView("admin");
+    }
+
+    function handleRegister(event) {
+      event.preventDefault();
+      const username = document.getElementById("regUser").value.trim();
+      const password = document.getElementById("regPass").value;
+      const msg = document.getElementById("authMsg");
+      const users = getUsers();
+
+      if (users.some((u) => u.username.toLowerCase() === username.toLowerCase())) {
+        msg.textContent = "Такой логин уже существует.";
+        msg.classList.add("err");
+        return;
+      }
+
+      const role = users.length === 0 ? "admin" : "user";
+      users.push({
+        username,
+        password,
+        role,
+        createdAt: new Date().toLocaleDateString("ru-RU")
+      });
+      saveUsers(users);
+      setSession({ username, role });
+      msg.textContent = `Аккаунт создан (${role}).`;
+      msg.classList.remove("err");
+      event.target.reset();
+      switchView("home");
+    }
+
+    function handleLogin(event) {
+      event.preventDefault();
+      const username = document.getElementById("loginUser").value.trim();
+      const password = document.getElementById("loginPass").value;
+      const msg = document.getElementById("authMsg");
+      const users = getUsers();
+
+      const found = users.find(
+        (u) => u.username.toLowerCase() === username.toLowerCase() && u.password === password
+      );
+      if (!found) {
+        msg.textContent = "Неверный логин или пароль.";
+        msg.classList.add("err");
+        return;
+      }
+
+      setSession({ username: found.username, role: found.role });
+      msg.textContent = "Вход выполнен.";
+      msg.classList.remove("err");
+      event.target.reset();
+      switchView("home");
+    }
+
+    function logoutUser() {
+      setSession(null);
+      switchView("home");
+    }
+
+    window.switchView = switchView;
+    window.setAuthTab = setAuthTab;
+    window.openAdminTab = openAdminTab;
+    window.handleRegister = handleRegister;
+    window.handleLogin = handleLogin;
+    window.logoutUser = logoutUser;
+
+    renderSession();
+    switchView("home");
+  </script>
+</body>
+</html>
